@@ -48,13 +48,16 @@ const detectRegionFromTimezone = (): string => {
 
 const getRegionCacheKey = (region: string) => `region-codes-cache:${region}`;
 
-const readCachedRegion = (region: string): { codes: RedeemCode[]; lastSyncTime: string; cachedAt: number } | null => {
+const readCachedRegion = (
+  region: string,
+  allowStale = false,
+): { codes: RedeemCode[]; lastSyncTime: string; cachedAt: number } | null => {
   try {
     const raw = localStorage.getItem(getRegionCacheKey(region));
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!parsed?.codes?.length || !parsed?.cachedAt) return null;
-    if (Date.now() - parsed.cachedAt > CACHE_TTL_MS) return null;
+    if (!allowStale && Date.now() - parsed.cachedAt > CACHE_TTL_MS) return null;
     return parsed;
   } catch {
     return null;
@@ -80,11 +83,11 @@ const formatDateLabel = () =>
   new Date().toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric" }).toUpperCase();
 
 const formatSyncLabel = (syncedAt: string | null): string => {
-  if (!syncedAt) return "WAITING";
+  if (!syncedAt) return "CHECKING";
   try {
     return new Date(syncedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   } catch {
-    return "WAITING";
+    return "CHECKING";
   }
 };
 
@@ -139,52 +142,6 @@ const readSsrCodes = (region: string): { codes: RedeemCode[]; syncedAt: string |
   }
 };
 
-const PLACEHOLDER_REWARDS = [
-  "Diamond Royale Voucher",
-  "Exclusive Bundle",
-  "Weapon Royale Voucher",
-  "Legendary Skin",
-  "Pet Skin",
-  "Custom Room Card",
-  "Gold Royale Voucher",
-  "Backpack Skin",
-  "Emote Pack",
-  "Surfboard Skin",
-  "Gloo Wall Skin",
-  "Loot Crate",
-];
-const PLACEHOLDER_CATEGORIES: Array<"Voucher" | "Bundle" | "Skin" | "Pet"> = [
-  "Voucher",
-  "Bundle",
-  "Skin",
-  "Pet",
-  "Voucher",
-  "Voucher",
-  "Voucher",
-  "Bundle",
-  "Skin",
-  "Voucher",
-  "Bundle",
-  "Voucher",
-];
-
-const generatePlaceholderCodes = (region: string): RedeemCode[] => {
-  return PLACEHOLDER_REWARDS.map((reward, i) => ({
-    code: "????????????",
-    reward,
-    category: PLACEHOLDER_CATEGORIES[i] || "Bundle",
-    slug: `placeholder-${region}-${i}`,
-    server: region,
-    status: "Working" as const,
-    probability: 85,
-    lastTested: "Loading...",
-    likes: 0,
-    recentClaims: 0,
-    releaseDate: new Date().toLocaleDateString("en-US", { day: "2-digit", month: "long", year: "numeric" }),
-    citations: [],
-  }));
-};
-
 // Lazy-load the sync service to reduce initial JS parse on mobile
 const getSyncService = (() => {
   let cached: typeof import("@/services/codesSyncService")["codesSyncService"] | null = null;
@@ -206,12 +163,10 @@ const Index = () => {
   const [currentView, setCurrentView] = useState<AppView>("home");
   const [selectedCode, setSelectedCode] = useState<RedeemCode | null>(null);
   const [activeRegion, setActiveRegion] = useState(initialRegion);
-  const [displayCodes, setDisplayCodes] = useState<RedeemCode[]>(
-    initialCodes ?? generatePlaceholderCodes(initialRegion),
-  );
-  const [isPlaceholder, setIsPlaceholder] = useState(!initialCodes?.length);
+  const [displayCodes, setDisplayCodes] = useState<RedeemCode[]>(initialCodes ?? []);
+  const [isLoadingCodes, setIsLoadingCodes] = useState(!initialCodes?.length);
   const [lastSyncTime, setLastSyncTime] = useState<string>(
-    initialCache?.lastSyncTime || (initialSsr?.syncedAt ? formatSyncLabel(initialSsr.syncedAt) : "WAITING"),
+    initialCache?.lastSyncTime || (initialSsr?.syncedAt ? formatSyncLabel(initialSsr.syncedAt) : "CHECKING"),
   );
   const [lastSyncIso, setLastSyncIso] = useState<string | null>(initialSsr?.syncedAt ?? null);
   const [nextUpdateText, setNextUpdateText] = useState("--:--");
@@ -246,7 +201,17 @@ const Index = () => {
     };
 
     const loaded = await tryLoadCodes();
-    if (!loaded) return;
+    if (!loaded) {
+      const stale = readCachedRegion(region, true);
+      if (updateUi) {
+        if (stale?.codes?.length) {
+          setDisplayCodes(stale.codes);
+          setLastSyncTime(stale.lastSyncTime || "CACHED");
+        }
+        setIsLoadingCodes(false);
+      }
+      return;
+    }
 
     let timeLabel = formatSyncLabel(loaded.syncedAt);
     try {
@@ -257,7 +222,7 @@ const Index = () => {
     writeCachedRegion(region, loaded.codes, timeLabel);
     if (updateUi) {
       setDisplayCodes(loaded.codes);
-      setIsPlaceholder(false);
+      setIsLoadingCodes(false);
       setLastSyncTime(timeLabel);
       if (loaded.syncedAt) setLastSyncIso(loaded.syncedAt);
     }
@@ -265,25 +230,27 @@ const Index = () => {
 
   useEffect(() => {
     const cached = readCachedRegion(activeRegion);
-    if (cached?.codes?.length) {
-      setDisplayCodes(cached.codes);
-      setIsPlaceholder(false);
-      setLastSyncTime(cached.lastSyncTime || "WAITING");
+    const ssr = !cached ? readSsrCodes(activeRegion) : null;
+    const immediate = cached?.codes ?? ssr?.codes;
+    if (immediate?.length) {
+      setDisplayCodes(immediate);
+      setIsLoadingCodes(false);
+      setLastSyncTime(cached?.lastSyncTime || formatSyncLabel(ssr?.syncedAt ?? null));
     } else {
-      setDisplayCodes(generatePlaceholderCodes(activeRegion));
-      setIsPlaceholder(true);
-      setLastSyncTime("WAITING");
+      setDisplayCodes([]);
+      setIsLoadingCodes(true);
+      setLastSyncTime("CHECKING");
     }
     loadRegionData(activeRegion, true);
   }, [activeRegion, loadRegionData]);
 
   useEffect(() => {
-    if (!isPlaceholder) return;
+    if (displayCodes.length > 0) return;
     const retry = setInterval(() => {
       loadRegionData(activeRegion, true);
     }, 15000);
     return () => clearInterval(retry);
-  }, [activeRegion, isPlaceholder, loadRegionData]);
+  }, [activeRegion, displayCodes.length, loadRegionData]);
 
   // Defer realtime subscription to reduce main-thread work at load.
   // Channel is tracked in a ref so it can actually be torn down — the previous
@@ -333,7 +300,7 @@ const Index = () => {
         const offset = REGION_OFFSETS[activeRegion] || 3;
         const next = new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours(), offset, 0);
         const isPast = now.getTime() >= next.getTime();
-        setIsOverdue(isPast && (lastSyncTime === "--:--" || lastSyncTime === "WAITING"));
+        setIsOverdue(isPast && (lastSyncTime === "--:--" || lastSyncTime === "CHECKING" || lastSyncTime === "WAITING"));
         if (isPast) next.setHours(next.getHours() + 1);
         const diffMs = next.getTime() - now.getTime();
         const totalSecs = Math.max(0, Math.floor(diffMs / 1000));
@@ -476,23 +443,41 @@ const Index = () => {
                 </div>
                 <NotifyMeButton region={activeRegion} />
               </div>
-              {filteredCodes.length === 0 ? (
-                <div className="text-center py-24 text-t-muted">
-                  <p className="text-sm">No codes match "{searchQuery}"{activeCategory !== "All" ? ` in ${activeCategory}` : ""}. Try a different search or category.</p>
+              {isLoadingCodes && displayCodes.length === 0 ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 md:gap-8 animate-pulse">
+                  {Array.from({ length: 6 }).map((_, i) => (
+                    <div key={i} className="h-52 rounded-2xl bg-surface border border-border" />
+                  ))}
+                </div>
+              ) : filteredCodes.length === 0 ? (
+                <div className="text-center py-20 px-4 bg-card border border-border rounded-2xl">
+                  <p className="text-sm text-t-body mb-4">
+                    {displayCodes.length === 0
+                      ? `Live codes for ${activeRegion} are temporarily syncing. Please retry or switch server regions.`
+                      : `No codes match "${searchQuery}"${activeCategory !== "All" ? ` in ${activeCategory}` : ""}. Try a different search or category.`}
+                  </p>
+                  {displayCodes.length === 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsLoadingCodes(true);
+                        loadRegionData(activeRegion, true);
+                      }}
+                      className="px-5 py-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-tech font-bold uppercase tracking-widest"
+                    >
+                      Refresh {activeRegion} Codes
+                    </button>
+                  )}
                 </div>
               ) : (
-                <div
-                  className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 md:gap-8 ${isPlaceholder ? "animate-pulse opacity-60" : ""}`}
-                >
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 md:gap-8">
                   {filteredCodes.map((code, idx) => (
                     <CodeCard
-                      key={`${activeRegion}-${idx}`}
+                      key={`${activeRegion}-${code.code}-${idx}`}
                       data={code}
                       onSelect={() => {
-                        if (!isPlaceholder) {
-                          setSelectedCode(code);
-                          handleSetView("code-detail");
-                        }
+                        setSelectedCode(code);
+                        handleSetView("code-detail");
                       }}
                     />
                   ))}

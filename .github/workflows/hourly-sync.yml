@@ -1,0 +1,29 @@
+name: Hourly Redeem Codes Sync
+
+on:
+  schedule:
+    # Run every hour at minute 5 (UTC) so all 5 regions stay fresh and Supabase stays active.
+    - cron: "5 * * * *"
+  workflow_dispatch:
+
+jobs:
+  sync-regions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Sync all Free Fire regions and warm edge endpoints
+        run: |
+          BASE="https://svgbxhbjgyjwoloxzkbz.supabase.co/functions/v1"
+          for REGION in GLOBAL INDIA BRAZIL INDONESIA EUROPE; do
+            echo "Syncing $REGION..."
+            curl -sS -X POST "$BASE/sync-codes" \
+              -H "Content-Type: application/json" \
+              -d "{\"region\":\"$REGION\"}" || true
+            echo ""
+            sleep 2
+          done
+
+          # Warm public-codes + sitemap and verify live site responds 200
+          curl -sS -o /dev/null -w "public-codes:%{http_code}\n" "$BASE/public-codes?region=GLOBAL" || true
+          curl -sS -o /dev/null -w "sitemap:%{http_code}\n" "$BASE/sitemap" || true
+          curl -sS -o /dev/null -w "homepage:%{http_code}\n" "https://freefireredeemcodetoday.com/" || true
