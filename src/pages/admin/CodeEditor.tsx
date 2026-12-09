@@ -57,7 +57,7 @@ const CodeEditor = () => {
           navigate("/admin/codes");
           return;
         }
-        const citations = Array.isArray(row.citations) ? (row.citations as any[]) : [];
+        const citations = Array.isArray(row.citations) ? (row.citations as Array<{ uri?: string }>) : [];
         setData({
           code: row.code,
           reward: row.reward,
@@ -105,6 +105,32 @@ const CodeEditor = () => {
     if (error) {
       toast({ title: "Error", description: error.message, variant: "destructive" });
     } else {
+      if (isNew && payload.status === "Working") {
+        // Best-effort notifications + IndexNow ping for new manually verified drops
+        void Promise.allSettled([
+          supabase.functions.invoke("send-push", {
+            body: { region: payload.region, code: payload.code, reward: payload.reward },
+          }),
+          supabase.functions.invoke("broadcast-drop", {
+            body: {
+              region: payload.region,
+              code: payload.code,
+              reward: payload.reward,
+              category: payload.category,
+            },
+          }),
+          supabase.functions.invoke("indexnow-ping", {
+            body: {
+              urls: [
+                "https://freefireredeemcodetoday.com/",
+                ...(payload.region === "INDIA"
+                  ? ["https://freefireredeemcodetoday.com/free-fire-redeem-code-today-india"]
+                  : []),
+              ],
+            },
+          }),
+        ]);
+      }
       toast({ title: isNew ? "Code added" : "Code updated", description: "It's live on the site now." });
       navigate("/admin/codes");
     }

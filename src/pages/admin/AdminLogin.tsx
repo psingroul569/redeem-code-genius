@@ -40,8 +40,9 @@ const AdminLogin = () => {
       }
 
       navigate("/admin");
-    } catch (err: any) {
-      toast({ title: "Login Failed", description: err.message, variant: "destructive" });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Failed to sign in";
+      toast({ title: "Login Failed", description: message, variant: "destructive" });
     } finally {
       setLoading(false);
     }

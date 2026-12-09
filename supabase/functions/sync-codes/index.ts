@@ -16,20 +16,60 @@ const REGIONS: Record<string, { query: string; server: string }> = {
 
 const MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.5-flash-lite'];
 
-function extractJsonArray(text: string): any[] | null {
+interface DiscoveredCode {
+  code?: unknown;
+  reward?: unknown;
+  category?: string;
+}
+
+interface GeminiPart {
+  thought?: boolean;
+  text?: string;
+}
+
+interface GroundingChunk {
+  web?: {
+    uri?: string;
+    title?: string;
+  };
+}
+
+interface GeminiResponse {
+  candidates?: Array<{
+    content?: { parts?: GeminiPart[] };
+    groundingMetadata?: { groundingChunks?: GroundingChunk[] };
+  }>;
+}
+
+function stripControlChars(text: string): string {
+  let out = '';
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    const isDisallowed =
+      (code >= 0x00 && code <= 0x09) ||
+      code === 0x0b ||
+      code === 0x0c ||
+      (code >= 0x0e && code <= 0x1f) ||
+      code === 0x7f;
+    out += isDisallowed ? ' ' : text[i];
+  }
+  return out;
+}
+
+function extractJsonArray(text: string): DiscoveredCode[] | null {
   // Clean control characters
-  const clean = text.replace(/[\x00-\x09\x0B\x0C\x0E-\x1F\x7F]/g, ' ');
+  const clean = stripControlChars(text);
   
   // Try direct parse — an empty array is a legitimate "no codes found" result,
   // not a parse failure, so it's accepted here too.
   try {
     const parsed = JSON.parse(clean.trim());
     if (Array.isArray(parsed)) return parsed;
-  } catch {}
+  } catch { /* ignore invalid direct JSON */ }
 
   // Find all JSON array candidates and return the longest valid one
   const regex = /\[[\s\S]*?\}\s*\]/g;
-  let best: any[] | null = null;
+  let best: DiscoveredCode[] | null = null;
   let match;
   
   while ((match = regex.exec(clean)) !== null) {
@@ -38,7 +78,7 @@ function extractJsonArray(text: string): any[] | null {
       if (Array.isArray(arr) && arr.length > 0) {
         if (!best || arr.length > best.length) best = arr;
       }
-    } catch {}
+    } catch { /* ignore invalid JSON candidate */ }
   }
   
   if (best) return best;
@@ -48,7 +88,7 @@ function extractJsonArray(text: string): any[] | null {
   try {
     const parsed = JSON.parse(stripped);
     if (Array.isArray(parsed)) return parsed;
-  } catch {}
+  } catch { /* ignore invalid stripped JSON */ }
 
   return null;
 }
@@ -100,7 +140,7 @@ You MUST respond with ONLY a JSON array. No explanations. No markdown code block
 Example: [{"code":"FF12-ABCD-5678","reward":"500 Diamonds","category":"Diamond"}]
 Categories allowed: Diamond, Skin, Bundle, Voucher, Pet`;
 
-    let aiData: any = null;
+    let aiData: GeminiResponse | null = null;
     let lastError = '';
 
     for (const model of MODELS) {
@@ -152,9 +192,9 @@ Categories allowed: Diamond, Skin, Bundle, Voucher, Pet`;
 
     // Extract text - handle each part separately to avoid fragment concatenation issues
     const parts = aiData.candidates?.[0]?.content?.parts || [];
-    const textParts = parts.filter((p: any) => !p.thought && p.text);
+    const textParts = parts.filter((p): p is GeminiPart & { text: string } => !p.thought && Boolean(p.text));
     
-    let discovered: any[] | null = null;
+    let discovered: DiscoveredCode[] | null = null;
 
     // Try each text part individually first (find the one with the best JSON)
     for (const part of textParts) {
@@ -166,7 +206,7 @@ Categories allowed: Diamond, Skin, Bundle, Voucher, Pet`;
 
     // If no single part worked, try concatenated text
     if (!discovered) {
-      const allText = textParts.map((p: any) => p.text).join('');
+      const allText = textParts.map((p) => p.text).join('');
       console.log('Concatenated text length:', allText.length, 'Preview:', allText.substring(0, 300));
       discovered = extractJsonArray(allText);
     }
@@ -191,10 +231,10 @@ Categories allowed: Diamond, Skin, Bundle, Voucher, Pet`;
       });
     }
 
-    const citations = aiData.candidates?.[0]?.groundingMetadata?.groundingChunks?.map((chunk: any) => ({
+    const citations = aiData.candidates?.[0]?.groundingMetadata?.groundingChunks?.map((chunk) => ({
       uri: chunk.web?.uri || '',
       title: chunk.web?.title || ''
-    })).filter((c: any) => c.uri) || [];
+    })).filter((c) => c.uri) || [];
 
     // Zero grounding chunks means Google Search found nothing backing this
     // response — in testing, that case reliably correlated with the model
@@ -212,7 +252,7 @@ Categories allowed: Diamond, Skin, Bundle, Voucher, Pet`;
     // Defense in depth: drop anything the model produced without a real code or a
     // specific reward, even though the prompt already tells it not to guess.
     const VAGUE_REWARDS = new Set(['unknown', 'reward', 'garena reward', 'n/a', 'tbd', '']);
-    const validDiscovered = discovered.filter((item: any) => {
+    const validDiscovered = discovered.filter((item) => {
       const code = String(item.code || '').trim();
       const reward = String(item.reward || '').trim();
       return code.length >= 8 && reward.length >= 3 && !VAGUE_REWARDS.has(reward.toLowerCase());
@@ -225,20 +265,23 @@ Categories allowed: Diamond, Skin, Bundle, Voucher, Pet`;
       });
     }
 
-    const rows = validDiscovered.map((item: any) => ({
-      region,
-      hour_key: hourKey,
-      code: item.code,
-      reward: item.reward,
-      category: item.category || 'Bundle',
-      slug: `${region.toLowerCase()}-${hourKey}-${(item.code || '').toLowerCase().replace(/[^a-z0-9]/g, '')}`,
-      status: 'Working',
-      probability: 90,
-      recent_claims: 0,
-      likes: 0,
-      citations: citations,
-      source: 'ai',
-    }));
+    const rows = validDiscovered.map((item) => {
+      const codeStr = String(item.code || '').trim();
+      return {
+        region,
+        hour_key: hourKey,
+        code: codeStr,
+        reward: String(item.reward || '').trim(),
+        category: item.category || 'Bundle',
+        slug: `${region.toLowerCase()}-${hourKey}-${codeStr.toLowerCase().replace(/[^a-z0-9]/g, '')}`,
+        status: 'Working',
+        probability: 90,
+        recent_claims: 0,
+        likes: 0,
+        citations: citations,
+        source: 'ai',
+      };
+    });
 
     // Work out which of these codes are genuinely new for this region (not
     // just re-synced) before upserting, so push notifications only fire for
@@ -247,9 +290,9 @@ Categories allowed: Diamond, Skin, Bundle, Voucher, Pet`;
       .from('synced_codes')
       .select('code')
       .eq('region', region)
-      .in('code', rows.map((r: any) => r.code));
-    const existingSet = new Set((existingCodes || []).map((r: any) => r.code));
-    const newRows = rows.filter((r: any) => !existingSet.has(r.code));
+      .in('code', rows.map((r) => r.code));
+    const existingSet = new Set((existingCodes || []).map((r: { code: string }) => r.code));
+    const newRows = rows.filter((r) => !existingSet.has(r.code));
 
     const { error: insertError } = await supabase
       .from('synced_codes')
@@ -260,20 +303,37 @@ Categories allowed: Diamond, Skin, Bundle, Voucher, Pet`;
       throw new Error(`DB insert failed: ${insertError.message}`);
     }
 
-    // Fire push notifications for genuinely new codes only (best-effort, never blocks the sync).
+    // Fire push notifications + social broadcast for genuinely new codes only (best-effort, never blocks the sync).
     if (newRows.length > 0) {
+      const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
+      const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+      const firstNew = newRows[0];
       try {
-        const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
-        await fetch(`${supabaseUrl}/functions/v1/send-push`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')}`,
-          },
-          body: JSON.stringify({ region, code: newRows[0].code, reward: newRows[0].reward }),
-        });
+        await Promise.allSettled([
+          fetch(`${supabaseUrl}/functions/v1/send-push`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${serviceKey}`,
+            },
+            body: JSON.stringify({ region, code: firstNew.code, reward: firstNew.reward }),
+          }),
+          fetch(`${supabaseUrl}/functions/v1/broadcast-drop`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${serviceKey}`,
+            },
+            body: JSON.stringify({
+              region,
+              code: firstNew.code,
+              reward: firstNew.reward,
+              category: firstNew.category,
+            }),
+          }),
+        ]);
       } catch (pushErr) {
-        console.log('Push notify failed (non-critical):', pushErr);
+        console.log('Push/broadcast notify failed (non-critical):', pushErr);
       }
     }
 
@@ -283,11 +343,16 @@ Categories allowed: Diamond, Skin, Bundle, Voucher, Pet`;
       code_count: rows.length,
     }, { onConflict: 'region,hour_key' });
 
-    // Ping IndexNow to notify search engines of new code pages
+    // Ping IndexNow only with indexable hub URLs (individual /code/ routes are disallowed in robots.txt)
     try {
-      const codeUrls = rows.map((r: any) => `https://freefireredeemcodetoday.com/code/${r.slug}`);
-      // Also include homepage since codes updated
-      const allUrls = ['https://freefireredeemcodetoday.com/', ...codeUrls];
+      const allUrls = [
+        'https://freefireredeemcodetoday.com/',
+        'https://freefireredeemcodetoday.com/free-fire-max-redeem-code-today',
+        'https://freefireredeemcodetoday.com/free-fire-diamond-redeem-code-today',
+      ];
+      if (region === 'INDIA') {
+        allUrls.push('https://freefireredeemcodetoday.com/free-fire-redeem-code-today-india');
+      }
       await fetch('https://api.indexnow.org/indexnow', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

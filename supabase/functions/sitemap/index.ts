@@ -4,6 +4,11 @@ const DOMAIN = "https://freefireredeemcodetoday.com";
 
 const staticPages = [
   { loc: "/", changefreq: "hourly", priority: "1.0" },
+  { loc: "/free-fire-redeem-code-today-india", changefreq: "hourly", priority: "0.9" },
+  { loc: "/free-fire-max-redeem-code-today", changefreq: "hourly", priority: "0.9" },
+  { loc: "/free-fire-diamond-redeem-code-today", changefreq: "hourly", priority: "0.9" },
+  { loc: "/free-fire-stylish-name-generator", changefreq: "weekly", priority: "0.8" },
+  { loc: "/free-fire-sensitivity-calculator", changefreq: "weekly", priority: "0.8" },
   { loc: "/blogs", changefreq: "daily", priority: "0.9" },
   { loc: "/how-to-guide", changefreq: "weekly", priority: "0.8" },
   { loc: "/guides", changefreq: "weekly", priority: "0.8" },

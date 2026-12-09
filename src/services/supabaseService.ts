@@ -10,6 +10,19 @@ export const supabase = isSupabaseConfigured
   ? createClient(supabaseUrl, supabaseKey)
   : null;
 
+interface LegacyRedeemCodeRow {
+  code: string;
+  reward?: string | null;
+  region: string;
+  category?: RedeemCode['category'] | null;
+  slug?: string | null;
+  status?: RedeemCode['status'] | null;
+  probability?: number | null;
+  citations?: unknown;
+  recent_claims?: number | null;
+  likes?: number | null;
+}
+
 export const supabaseService = {
   isConnected(): boolean {
     return !!supabase;
@@ -47,7 +60,7 @@ export const supabaseService = {
     }
   },
 
-  mapSupabaseData(data: any[]): RedeemCode[] {
+  mapSupabaseData(data: LegacyRedeemCodeRow[]): RedeemCode[] {
     return data.map(d => ({
       code: d.code,
       reward: d.reward || 'Garena Reward',
@@ -57,7 +70,7 @@ export const supabaseService = {
       status: (d.status as 'Working' | 'Limited' | 'Expired') || 'Working',
       lastTested: 'Cloud Verified',
       probability: d.probability || 99,
-      citations: Array.isArray(d.citations) ? d.citations : [],
+      citations: Array.isArray(d.citations) ? (d.citations as RedeemCode['citations']) : [],
       recentClaims: d.recent_claims || 0,
       likes: d.likes || 0
     }));

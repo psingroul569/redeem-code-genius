@@ -33,6 +33,9 @@ const RedirectsManager = lazy(() => import("./pages/admin/RedirectsManager"));
 const SiteSettings = lazy(() => import("./pages/admin/SiteSettings"));
 const ResetPassword = lazy(() => import("./pages/admin/ResetPassword"));
 const DynamicPage = lazy(() => import("./pages/DynamicPage"));
+const TopicCodesPage = lazy(() => import("./pages/TopicCodesPage"));
+const StylishNameGenerator = lazy(() => import("./pages/StylishNameGenerator"));
+const SensitivityCalculator = lazy(() => import("./pages/SensitivityCalculator"));
 const ffg = () => import("./pages/ffguides/GuidePages");
 const GuideSplash = lazy(() => ffg().then(m => ({ default: m.GuideSplash })));
 const GuideCategories = lazy(() => ffg().then(m => ({ default: m.GuideCategories })));
@@ -84,6 +87,26 @@ const App = () => (
     <BrowserRouter>
       <Routes>
           <Route path="/" element={<Index />} />
+          <Route
+            path="/free-fire-redeem-code-today-india"
+            element={<Wrap><TopicCodesPage topicKey="india" /></Wrap>}
+          />
+          <Route
+            path="/free-fire-max-redeem-code-today"
+            element={<Wrap><TopicCodesPage topicKey="ff-max" /></Wrap>}
+          />
+          <Route
+            path="/free-fire-diamond-redeem-code-today"
+            element={<Wrap><TopicCodesPage topicKey="diamonds" /></Wrap>}
+          />
+          <Route
+            path="/free-fire-stylish-name-generator"
+            element={<Wrap><StylishNameGenerator /></Wrap>}
+          />
+          <Route
+            path="/free-fire-sensitivity-calculator"
+            element={<Wrap><SensitivityCalculator /></Wrap>}
+          />
           <Route path="/code/:slug" element={<Wrap><CodePage /></Wrap>} />
           <Route path="/blogs" element={<Wrap><Blogs /></Wrap>} />
           <Route path="/blogs/:slug" element={<Wrap><BlogPost /></Wrap>} />

@@ -48,7 +48,7 @@ serve(async (req) => {
 
     if (latestError) throw latestError;
 
-    let aiRows: any[] = [];
+    let aiRows: Record<string, unknown>[] = [];
     if (latestLog?.hour_key) {
       const { data, error: rowsError } = await supabase
         .from("synced_codes")

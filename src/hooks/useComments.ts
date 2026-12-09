@@ -77,7 +77,8 @@ export function useComments(code: RedeemCode) {
       const wasLiked = likedIds.has(commentId);
       setLikedIds((prev) => {
         const next = new Set(prev);
-        wasLiked ? next.delete(commentId) : next.add(commentId);
+        if (wasLiked) next.delete(commentId);
+        else next.add(commentId);
         return next;
       });
       setComments((prev) =>
@@ -93,7 +94,8 @@ export function useComments(code: RedeemCode) {
         // Roll back on failure (e.g. RPC not deployed yet)
         setLikedIds((prev) => {
           const next = new Set(prev);
-          wasLiked ? next.add(commentId) : next.delete(commentId);
+          if (wasLiked) next.add(commentId);
+          else next.delete(commentId);
           return next;
         });
         await load();

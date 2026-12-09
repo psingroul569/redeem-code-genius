@@ -5,12 +5,26 @@ const GEMINI_MODEL = 'gemini-2.0-flash';
 
 const getAI = () => new GoogleGenAI({ apiKey: import.meta.env.VITE_GEMINI_API_KEY || '' });
 
+interface GroundingChunk {
+  web?: {
+    uri?: string;
+    title?: string;
+  };
+}
+
+interface DiscoveredCodeItem {
+  code?: string;
+  reward?: string;
+  category?: RedeemCode['category'];
+}
+
 async function callAI<T>(fn: () => Promise<T>): Promise<T | null> {
   try {
     return await fn();
-  } catch (error: any) {
-    const status = error?.status || 0;
-    const msg = error?.message || '';
+  } catch (error: unknown) {
+    const errObj = error as { status?: number; message?: string };
+    const status = errObj?.status || 0;
+    const msg = errObj?.message || '';
     console.error(`AI Sync Error: ${status} - ${msg}`);
     return null;
   }
@@ -50,12 +64,15 @@ export const syncRealLatestCodes = async (region: string): Promise<RedeemCode[]>
     const text = response.text || '';
     if (!text) return [];
 
-    const citations = response.candidates?.[0]?.groundingMetadata?.groundingChunks?.map((chunk: any) => ({
-      uri: chunk.web?.uri || '',
-      title: chunk.web?.title || ''
-    })).filter((c: any) => c.uri) || [];
+    const chunks = (response.candidates?.[0]?.groundingMetadata?.groundingChunks || []) as GroundingChunk[];
+    const citations = chunks
+      .map((chunk) => ({
+        uri: chunk.web?.uri || '',
+        title: chunk.web?.title || '',
+      }))
+      .filter((c) => c.uri);
 
-    let discovered: any[] = [];
+    let discovered: DiscoveredCodeItem[] = [];
     try {
       const jsonMatch = text.match(/\[\s*\{[\s\S]*\}\s*\]/);
       if (jsonMatch) {
@@ -70,7 +87,7 @@ export const syncRealLatestCodes = async (region: string): Promise<RedeemCode[]>
 
     if (!Array.isArray(discovered)) return [];
 
-    return discovered.map((item: any) => ({
+    return discovered.map((item) => ({
       code: item.code || 'FF-UNKNOWN',
       reward: item.reward || 'Garena Reward',
       category: item.category || 'Bundle',

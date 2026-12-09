@@ -30,21 +30,22 @@ const CodePage = () => {
         .maybeSingle();
 
       if (data) {
+        const row = data as typeof data & { dislikes?: number | null };
         setCode({
-          id: data.id,
-          code: data.code,
-          reward: data.reward,
-          category: (data.category as any) || "Bundle",
-          slug: data.slug,
-          server: data.region,
-          status: (data.status as any) || "Working",
-          probability: data.probability || 85,
-          lastTested: formatRelativeTime(data.synced_at),
-          likes: data.likes || 0,
-          dislikes: (data as any).dislikes || 0,
-          recentClaims: data.recent_claims || 0,
-          releaseDate: new Date(data.synced_at).toLocaleDateString("en-US", { day: "2-digit", month: "long", year: "numeric" }),
-          citations: Array.isArray(data.citations) ? (data.citations as any[]) : [],
+          id: row.id,
+          code: row.code,
+          reward: row.reward,
+          category: (row.category as RedeemCode["category"]) || "Bundle",
+          slug: row.slug,
+          server: row.region,
+          status: (row.status as RedeemCode["status"]) || "Working",
+          probability: row.probability || 85,
+          lastTested: formatRelativeTime(row.synced_at),
+          likes: row.likes || 0,
+          dislikes: row.dislikes || 0,
+          recentClaims: row.recent_claims || 0,
+          releaseDate: new Date(row.synced_at).toLocaleDateString("en-US", { day: "2-digit", month: "long", year: "numeric" }),
+          citations: Array.isArray(row.citations) ? (row.citations as RedeemCode["citations"]) : [],
         });
       }
       setLoading(false);

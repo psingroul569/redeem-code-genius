@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Plus, Edit, Trash2, Loader2, Bot, UserCheck } from "lucide-react";
+import { Plus, Edit, Trash2, Loader2, Bot, UserCheck, Share2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useToast } from "@/hooks/use-toast";
 
@@ -28,7 +28,7 @@ const CodesList = () => {
   const navigate = useNavigate();
   const { toast } = useToast();
 
-  const loadCodes = async () => {
+  const loadCodes = useCallback(async () => {
     setLoading(true);
     let query = supabase
       .from("synced_codes")
@@ -40,9 +40,9 @@ const CodesList = () => {
     const { data, error } = await query;
     if (!error) setCodes((data as CodeRow[]) || []);
     setLoading(false);
-  };
+  }, [regionFilter]);
 
-  useEffect(() => { loadCodes(); }, [regionFilter]);
+  useEffect(() => { loadCodes(); }, [loadCodes]);
 
   const handleDelete = async (id: string) => {
     if (!confirm("Delete this code?")) return;
@@ -62,6 +62,25 @@ const CodesList = () => {
     } else {
       toast({ title: "Marked as expired" });
       loadCodes();
+    }
+  };
+
+  const copySocialPost = async (c: CodeRow) => {
+    const link =
+      c.region === "INDIA"
+        ? "https://freefireredeemcodetoday.com/free-fire-redeem-code-today-india"
+        : "https://freefireredeemcodetoday.com/";
+    const text =
+      `🔥 Free Fire Redeem Code (${c.region})\n` +
+      `Code: ${c.code}\n` +
+      `Reward: ${c.reward}\n` +
+      `Redeem fast: ${link}\n` +
+      `#FreeFire #FreeFireRedeemCodeToday`;
+    try {
+      await navigator.clipboard.writeText(text);
+      toast({ title: "Social post copied", description: "Ready to paste to X / Telegram." });
+    } catch {
+      toast({ title: "Copy failed", variant: "destructive" });
     }
   };
 
@@ -124,6 +143,9 @@ const CodesList = () => {
                   {c.status === "Working" && (
                     <Button variant="ghost" size="sm" onClick={() => markExpired(c.id)}>Mark Expired</Button>
                   )}
+                  <Button variant="ghost" size="icon" title="Copy X / Telegram post" onClick={() => copySocialPost(c)}>
+                    <Share2 className="w-4 h-4" />
+                  </Button>
                   <Button variant="ghost" size="icon" onClick={() => navigate(`/admin/codes/${c.id}`)}>
                     <Edit className="w-4 h-4" />
                   </Button>

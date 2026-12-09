@@ -75,10 +75,10 @@ const PostEditor = () => {
     });
   }, [id, isNew, navigate]);
 
-  const updateField = useCallback((key: keyof PostData, value: any) => {
+  const updateField = useCallback(<K extends keyof PostData>(key: K, value: PostData[K]) => {
     setPost((prev) => {
       const next = { ...prev, [key]: value };
-      if (key === "title" && (isNew || prev.slug === generateSlug(prev.title))) {
+      if (key === "title" && typeof value === "string" && (isNew || prev.slug === generateSlug(prev.title))) {
         next.slug = generateSlug(value);
       }
       return next;

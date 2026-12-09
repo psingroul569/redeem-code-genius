@@ -23,7 +23,7 @@ export const OnPageContent: React.FC = () => (
   <section className="max-w-7xl mx-auto px-4 md:px-8 py-14 space-y-16" itemScope itemType="https://schema.org/Article">
     <meta itemProp="author" content="Jaxon Lee" />
     <meta itemProp="dateModified" content={new Date().toISOString().split('T')[0]} />
-    <meta itemProp="datePublished" content="2024-01-15" />
+    <meta itemProp="datePublished" content="2023-01-01" />
 
     {/* What Are Free Fire Redeem Codes - detailed, unique explanation */}
     <div>

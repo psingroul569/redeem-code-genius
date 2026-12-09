@@ -2,8 +2,6 @@
 <html lang="en">
   <head>
     <meta name="facebook-domain-verification" content="shimn0rx92djuwlbhr8r8tsycyja5d" />
-    <!-- Monetag push (zone 9477480); service worker lives in /sw.js -->
-    <script src="https://5gvci.com/act/files/tag.min.js?z=9477480" data-cfasync="false" async></script>
     <!-- Google Tag Manager -->
     <script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start': new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0], j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src='https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);})(window,document,'script','dataLayer','GTM-PNGQVHGJ');</script>
     <!-- End Google Tag Manager -->
@@ -79,6 +77,23 @@
           sw.src='https://news.google.com/swg/js/v1/swg-basic.js';
           document.head.appendChild(sw);
         }, 2500);
+
+        // Defer Monetag push tag until first user interaction (or 6s fallback) so
+        // landing visitors from search aren't hit with an immediate prompt.
+        var monetagLoaded = false;
+        function loadMonetag() {
+          if (monetagLoaded) return;
+          monetagLoaded = true;
+          var m = document.createElement('script');
+          m.async = true;
+          m.dataset.cfasync = 'false';
+          m.src = 'https://5gvci.com/act/files/tag.min.js?z=9477480';
+          document.head.appendChild(m);
+        }
+        ['pointerdown', 'keydown', 'scroll'].forEach(function(evt) {
+          addEventListener(evt, loadMonetag, { once: true, passive: true });
+        });
+        setTimeout(loadMonetag, 6000);
       });
     </script>
 

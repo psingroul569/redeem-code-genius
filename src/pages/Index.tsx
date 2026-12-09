@@ -1,6 +1,8 @@
-import { useEffect, useState, useCallback, Suspense, lazy, useRef } from "react";
+import { useEffect, useState, useCallback, Suspense, lazy } from "react";
 import React from "react";
+import { Link } from "react-router-dom";
 import { AppView, RedeemCode } from "@/types";
+import { TOPIC_PAGE_LIST } from "@/data/topicPages";
 import { useTheme } from "@/hooks/useTheme";
 import { Header } from "@/components/ff/Header";
 import { CodeCard } from "@/components/ff/CodeCard";
@@ -10,6 +12,8 @@ import { AuthorityHub } from "@/components/ff/AuthorityHub";
 import OnPageContent from "@/components/ff/OnPageContent";
 import { LatestBlogPosts } from "@/components/ff/LatestBlogPosts";
 import { NotifyMeButton } from "@/components/ff/NotifyMeButton";
+import { supabase } from "@/integrations/supabase/client";
+import { formatRelativeTime } from "@/lib/time";
 
 // These four ship in the main bundle rather than as lazy chunks: they carry
 // the page's actual crawlable text (FAQ/how-to/verification copy) and its
@@ -84,6 +88,57 @@ const formatSyncLabel = (syncedAt: string | null): string => {
   }
 };
 
+interface SsrCodeItem {
+  id?: string;
+  code: string;
+  reward: string;
+  category?: string | null;
+  slug: string;
+  status?: string | null;
+  probability?: number | null;
+  synced_at?: string | null;
+  likes?: number | null;
+  dislikes?: number | null;
+  recent_claims?: number | null;
+  citations?: RedeemCode["citations"];
+}
+
+const readSsrCodes = (region: string): { codes: RedeemCode[]; syncedAt: string | null } | null => {
+  try {
+    const el = document.getElementById("ff-ssr-codes");
+    if (!el?.textContent) return null;
+    const parsed = JSON.parse(el.textContent) as {
+      region?: string;
+      syncedAt?: string | null;
+      codes?: SsrCodeItem[];
+    };
+    if (parsed.region !== region || !Array.isArray(parsed.codes) || parsed.codes.length === 0) return null;
+    return {
+      syncedAt: parsed.syncedAt || null,
+      codes: parsed.codes.map((d) => ({
+        id: d.id,
+        code: d.code,
+        reward: d.reward,
+        category: (d.category as RedeemCode["category"]) || "Bundle",
+        slug: d.slug,
+        server: region,
+        status: (d.status as RedeemCode["status"]) || "Working",
+        probability: d.probability || 85,
+        lastTested: formatRelativeTime(d.synced_at),
+        likes: d.likes || 0,
+        dislikes: d.dislikes || 0,
+        recentClaims: d.recent_claims || 0,
+        releaseDate: d.synced_at
+          ? new Date(d.synced_at).toLocaleDateString("en-US", { day: "2-digit", month: "long", year: "numeric" })
+          : new Date().toLocaleDateString("en-US", { day: "2-digit", month: "long", year: "numeric" }),
+        citations: Array.isArray(d.citations) ? d.citations : [],
+      })),
+    };
+  } catch {
+    return null;
+  }
+};
+
 const PLACEHOLDER_REWARDS = [
   "Diamond Royale Voucher",
   "Exclusive Bundle",
@@ -145,16 +200,20 @@ const Index = () => {
   const { theme, toggleTheme } = useTheme();
   const initialRegion = detectRegionFromTimezone();
   const initialCache = readCachedRegion(initialRegion);
+  const initialSsr = !initialCache ? readSsrCodes(initialRegion) : null;
+  const initialCodes = initialCache?.codes ?? initialSsr?.codes;
 
   const [currentView, setCurrentView] = useState<AppView>("home");
   const [selectedCode, setSelectedCode] = useState<RedeemCode | null>(null);
   const [activeRegion, setActiveRegion] = useState(initialRegion);
   const [displayCodes, setDisplayCodes] = useState<RedeemCode[]>(
-    initialCache?.codes ?? generatePlaceholderCodes(initialRegion),
+    initialCodes ?? generatePlaceholderCodes(initialRegion),
   );
-  const [isPlaceholder, setIsPlaceholder] = useState(!initialCache?.codes?.length);
-  const [lastSyncTime, setLastSyncTime] = useState<string>(initialCache?.lastSyncTime || "WAITING");
-  const [lastSyncIso, setLastSyncIso] = useState<string | null>(null);
+  const [isPlaceholder, setIsPlaceholder] = useState(!initialCodes?.length);
+  const [lastSyncTime, setLastSyncTime] = useState<string>(
+    initialCache?.lastSyncTime || (initialSsr?.syncedAt ? formatSyncLabel(initialSsr.syncedAt) : "WAITING"),
+  );
+  const [lastSyncIso, setLastSyncIso] = useState<string | null>(initialSsr?.syncedAt ?? null);
   const [nextUpdateText, setNextUpdateText] = useState("--:--");
   const [isOverdue, setIsOverdue] = useState(false);
   const [dateStr] = useState(formatDateLabel);
@@ -163,13 +222,13 @@ const Index = () => {
 
   useEffect(() => {
     const now = new Date();
-    const dayMonth = now.toLocaleDateString("en-US", { day: "numeric", month: "short" });
-    document.title = `Free Fire Redeem Code Today (${dayMonth}) - Latest Working Codes`;
+    const dayMonthYear = now.toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric" });
+    document.title = `Free Fire Redeem Code Today (${dayMonthYear}) - Latest Working Codes`;
     const metaDesc = document.querySelector('meta[name="description"]');
     if (metaDesc)
       metaDesc.setAttribute(
         "content",
-        `Free Fire Redeem Code Today (${dayMonth}) - unofficial fan list of the latest FF redeem codes for diamonds, skins and bundles. Not affiliated with Garena.`,
+        `Free Fire Redeem Code Today (${dayMonthYear}) - unofficial fan list of the latest FF redeem codes for diamonds, skins and bundles. Not affiliated with Garena.`,
       );
   }, []);
 
@@ -234,9 +293,14 @@ const Index = () => {
   useEffect(() => {
     let cancelled = false;
     let channel: import("@supabase/supabase-js").RealtimeChannel | null = null;
+    const closeChannel = () => {
+      if (channel) {
+        supabase.removeChannel(channel);
+        channel = null;
+      }
+    };
 
-    const timer = setTimeout(async () => {
-      const { supabase } = await import("@/integrations/supabase/client");
+    const timer = setTimeout(() => {
       if (cancelled) return;
       channel = supabase
         .channel(`synced-codes-realtime-${activeRegion}`)
@@ -249,26 +313,25 @@ const Index = () => {
         )
         .subscribe();
 
-      const closeChannel = () => supabase.removeChannel(channel!);
       window.addEventListener("pagehide", closeChannel, { once: true });
     }, 3000); // delay 3s after mount
 
     return () => {
       cancelled = true;
       clearTimeout(timer);
-      if (channel) {
-        import("@/integrations/supabase/client").then(({ supabase }) => supabase.removeChannel(channel!));
-      }
+      window.removeEventListener("pagehide", closeChannel);
+      closeChannel();
     };
   }, [activeRegion, loadRegionData]);
 
   // Start ticker after 2s delay to keep first paint light.
   useEffect(() => {
+    let ticker: ReturnType<typeof setInterval> | null = null;
     const startTimer = setTimeout(() => {
-      const ticker = setInterval(() => {
+      ticker = setInterval(() => {
         const now = new Date();
         const offset = REGION_OFFSETS[activeRegion] || 3;
-        let next = new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours(), offset, 0);
+        const next = new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours(), offset, 0);
         const isPast = now.getTime() >= next.getTime();
         setIsOverdue(isPast && (lastSyncTime === "--:--" || lastSyncTime === "WAITING"));
         if (isPast) next.setHours(next.getHours() + 1);
@@ -280,9 +343,11 @@ const Index = () => {
             .padStart(2, "0")}M ${(totalSecs % 60).toString().padStart(2, "0")}S`,
         );
       }, 1000);
-      return () => clearInterval(ticker);
     }, 2000);
-    return () => clearTimeout(startTimer);
+    return () => {
+      clearTimeout(startTimer);
+      if (ticker) clearInterval(ticker);
+    };
   }, [activeRegion, lastSyncTime]);
 
   const handleSetView = (view: AppView) => {
@@ -486,6 +551,52 @@ const Index = () => {
                     <li>Expired or capped codes are pulled from the list automatically.</li>
                   </ul>
                 </div>
+              </div>
+              <div className="mt-6 grid sm:grid-cols-3 gap-4">
+                {TOPIC_PAGE_LIST.map((hub) => (
+                  <Link
+                    key={hub.key}
+                    to={hub.path}
+                    className="bg-card border border-border hover:border-success/50 rounded-2xl p-4 transition-colors block"
+                  >
+                    <div className="text-[10px] font-tech uppercase tracking-widest text-success font-bold mb-1">
+                      {hub.breadcrumb}
+                    </div>
+                    <div className="font-display text-sm uppercase tracking-tight text-foreground">
+                      {hub.shortTitle}
+                    </div>
+                  </Link>
+                ))}
+              </div>
+              <div className="mt-4 grid sm:grid-cols-2 gap-4">
+                <Link
+                  to="/free-fire-stylish-name-generator"
+                  className="bg-surface border border-border hover:border-success/50 rounded-2xl p-4 transition-colors flex items-center justify-between"
+                >
+                  <div>
+                    <div className="text-[10px] font-tech uppercase tracking-widest text-t-muted font-bold mb-0.5">
+                      Free Utility Tool
+                    </div>
+                    <div className="font-display text-sm uppercase tracking-tight text-foreground">
+                      Free Fire Stylish Name Generator
+                    </div>
+                  </div>
+                  <span className="text-xs font-tech font-bold uppercase text-success">Open &rarr;</span>
+                </Link>
+                <Link
+                  to="/free-fire-sensitivity-calculator"
+                  className="bg-surface border border-border hover:border-success/50 rounded-2xl p-4 transition-colors flex items-center justify-between"
+                >
+                  <div>
+                    <div className="text-[10px] font-tech uppercase tracking-widest text-t-muted font-bold mb-0.5">
+                      0–200 Scale
+                    </div>
+                    <div className="font-display text-sm uppercase tracking-tight text-foreground">
+                      Free Fire Headshot Sensitivity Calculator
+                    </div>
+                  </div>
+                  <span className="text-xs font-tech font-bold uppercase text-success">Open &rarr;</span>
+                </Link>
               </div>
             </section>
             <div style={{ contentVisibility: 'auto', containIntrinsicSize: '1px 800px' }}>

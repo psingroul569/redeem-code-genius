@@ -4,16 +4,31 @@ import { formatRelativeTime } from "@/lib/time";
 
 type CodesPayload = { codes: RedeemCode[]; syncedAt: string | null; hourKey: string | null };
 
+interface SyncedCodeRow {
+  id?: string;
+  code: string;
+  reward: string;
+  category?: string | null;
+  slug: string;
+  status?: string | null;
+  probability?: number | null;
+  synced_at?: string | null;
+  likes?: number | null;
+  dislikes?: number | null;
+  recent_claims?: number | null;
+  citations?: unknown;
+}
+
 export const codesSyncService = {
-  mapRowsToCodes(data: any[], region: string): RedeemCode[] {
-    return data.map((d: any) => ({
+  mapRowsToCodes(data: SyncedCodeRow[], region: string): RedeemCode[] {
+    return data.map((d) => ({
       id: d.id,
       code: d.code,
       reward: d.reward,
-      category: d.category || 'Bundle',
+      category: (d.category as RedeemCode['category']) || 'Bundle',
       slug: d.slug,
       server: region,
-      status: (d.status as 'Working' | 'Limited' | 'Expired') || 'Working',
+      status: (d.status as RedeemCode['status']) || 'Working',
       probability: d.probability || 85,
       lastTested: formatRelativeTime(d.synced_at),
       likes: d.likes || 0,
@@ -22,7 +37,7 @@ export const codesSyncService = {
       releaseDate: d.synced_at
         ? new Date(d.synced_at).toLocaleDateString('en-US', { day: '2-digit', month: 'long', year: 'numeric' })
         : new Date().toLocaleDateString('en-US', { day: '2-digit', month: 'long', year: 'numeric' }),
-      citations: Array.isArray(d.citations) ? d.citations : [],
+      citations: Array.isArray(d.citations) ? (d.citations as RedeemCode['citations']) : [],
     }));
   },
 

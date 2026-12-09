@@ -41,10 +41,12 @@ const PageEditor = () => {
     });
   }, [id, isNew, navigate]);
 
-  const updateField = useCallback((key: string, value: any) => {
+  const updateField = useCallback((key: string, value: string | number) => {
     setPage((prev) => {
       const next = { ...prev, [key]: value };
-      if (key === "title" && (isNew || prev.slug === generateSlug(prev.title))) next.slug = generateSlug(value);
+      if (key === "title" && typeof value === "string" && (isNew || prev.slug === generateSlug(prev.title))) {
+        next.slug = generateSlug(value);
+      }
       return next;
     });
   }, [isNew]);

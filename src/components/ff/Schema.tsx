@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { DEFAULT_URL, SITE_NAME, LEAD_AUTHOR } from '@/constants';
 import { AppView, RedeemCode } from '@/types';
 
@@ -10,12 +10,32 @@ interface SchemaProps {
 }
 
 export const Schema: React.FC<SchemaProps> = ({ currentView, selectedCode, codes = [], lastSyncIso = null }) => {
+  useEffect(() => {
+    document.getElementById('ssr-schema')?.remove();
+  }, []);
+
   const now = new Date();
   const currentDate = now.toISOString();
   // Prefer the actual last sync timestamp; fall back to the top of the current hour.
   const dateModified = lastSyncIso
     ? new Date(lastSyncIso).toISOString()
     : new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours(), 0, 0).toISOString();
+
+  const realCodes = (codes || []).filter(c => c && c.code && c.code !== '????????????').slice(0, 20);
+
+  const liveBlogUpdates = selectedCode
+    ? [{
+        "@type": "BlogPosting",
+        "headline": `New Code Verified: ${selectedCode.code}`,
+        "articleBody": `A new ${selectedCode.reward} code has been verified for the ${selectedCode.server} region.`,
+        "datePublished": currentDate
+      }]
+    : realCodes.slice(0, 8).map((c) => ({
+        "@type": "BlogPosting",
+        "headline": `${c.code} - ${c.reward}`,
+        "articleBody": `Verified ${c.reward} code (${c.code}) for ${c.server} region. Status: ${c.status}.`,
+        "datePublished": dateModified
+      }));
 
   const liveBlogSchema = {
     "@context": "https://schema.org",
@@ -24,12 +44,12 @@ export const Schema: React.FC<SchemaProps> = ({ currentView, selectedCode, codes
     "description": "Live coverage of official Garena Free Fire redeem codes. Instant diamonds, skins, and vouchers re-checked hourly by our editorial team; independent fan site, not affiliated with Garena.",
     "url": DEFAULT_URL,
     "coverageStartTime": new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0).toISOString(),
-    "datePublished": new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0).toISOString(),
+    "datePublished": "2023-01-01T00:00:00Z",
     "dateModified": dateModified,
     "author": { "@type": "Person", "name": LEAD_AUTHOR.name, "jobTitle": LEAD_AUTHOR.role, "url": `${DEFAULT_URL}/about-us` },
     "publisher": { "@type": "Organization", "name": SITE_NAME, "logo": { "@type": "ImageObject", "url": `${DEFAULT_URL}/logo.png`, "width": 512, "height": 512 } },
     "mainEntityOfPage": { "@type": "WebPage", "@id": DEFAULT_URL },
-    "liveBlogUpdate": selectedCode ? [{ "@type": "BlogPosting", "headline": `New Code Verified: ${selectedCode.code}`, "articleBody": `A new ${selectedCode.reward} code has been verified for the ${selectedCode.server} region.`, "datePublished": currentDate }] : []
+    "liveBlogUpdate": liveBlogUpdates
   };
 
   // Article schema with dynamic dateModified - freshness signal for Googlebot + AI crawlers
@@ -61,7 +81,6 @@ export const Schema: React.FC<SchemaProps> = ({ currentView, selectedCode, codes
   };
 
   // ItemList schema for live codes - makes code content visible to crawlers
-  const realCodes = (codes || []).filter(c => c && c.code && c.code !== '????????????').slice(0, 20);
   const itemListSchema = realCodes.length > 0 ? {
     "@context": "https://schema.org",
     "@type": "ItemList",

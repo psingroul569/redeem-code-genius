@@ -7,8 +7,16 @@ import { Plus, Edit, Trash2, Loader2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useToast } from "@/hooks/use-toast";
 
+interface PageRow {
+  id: string;
+  title: string;
+  slug: string;
+  status: string;
+  updated_at: string;
+}
+
 const PagesList = () => {
-  const [pages, setPages] = useState<any[]>([]);
+  const [pages, setPages] = useState<PageRow[]>([]);
   const [loading, setLoading] = useState(true);
   const navigate = useNavigate();
   const { toast } = useToast();

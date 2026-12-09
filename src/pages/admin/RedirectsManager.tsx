@@ -7,8 +7,15 @@ import { Plus, Trash2, Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
+interface RedirectRow {
+  id: string;
+  from_path: string;
+  to_path: string;
+  type: number;
+}
+
 const RedirectsManager = () => {
-  const [redirects, setRedirects] = useState<any[]>([]);
+  const [redirects, setRedirects] = useState<RedirectRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
