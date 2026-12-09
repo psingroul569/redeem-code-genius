@@ -114,16 +114,27 @@ serve(async (req) => {
 
     const { data: existingLog } = await supabase
       .from('sync_log')
-      .select('id')
+      .select('id, code_count')
       .eq('region', region)
       .eq('hour_key', hourKey)
       .maybeSingle();
 
-    if (existingLog) {
+    // Only skip if this hour already synced at least one verified code; empty/failed runs retry automatically.
+    if (existingLog && (existingLog.code_count ?? 0) > 0) {
       return new Response(JSON.stringify({ status: 'already_synced', hour_key: hourKey }), {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
+
+    // Auto-expire AI codes older than 24 hours so stale codes retire with zero manual effort.
+    const cutoff24hIso = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
+    await supabase
+      .from('synced_codes')
+      .update({ status: 'Expired' })
+      .eq('region', region)
+      .eq('source', 'ai')
+      .eq('status', 'Working')
+      .lt('synced_at', cutoff24hIso);
 
     const loc = REGIONS[region];
     const today = now.toLocaleDateString('en-US', { day: '2-digit', month: 'long', year: 'numeric' });

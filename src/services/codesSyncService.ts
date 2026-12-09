@@ -82,7 +82,7 @@ export const codesSyncService = {
    */
   async getCodesByRegion(region: string): Promise<CodesPayload> {
     const now = new Date();
-    const currentHourKey = `${now.getUTCFullYear()}-${now.getUTCMonth()}-${now.getUTCDate()}-${now.getUTCHours()}`;
+    const currentHourKey = `${now.getUTCFullYear()}-${now.getUTCMonth() + 1}-${now.getUTCDate()}-${now.getUTCHours()}`;
 
     // Most reliable path first: backend function (avoids browser REST/CORS/network blockers)
     const functionData = await this.fetchCodesViaFunction(region);
